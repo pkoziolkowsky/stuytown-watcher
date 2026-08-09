@@ -1,0 +1,66 @@
+name: StuyTown Watcher
+
+on:
+  schedule:
+    # GitHub runs these on UTC time. The first start each day launches the
+    # long morning watch session (checks every ~15 seconds until ~10:20 AM
+    # New York time). The later starts are BACKUPS: thanks to the
+    # concurrency group below they wait in line, and only do real work if
+    # the main session crashed early — otherwise they see the window is
+    # over (or a session is running) and exit quickly.
+    - cron: "30 10 * * *"
+    - cron: "0,30 11-13 * * *"
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test phone notification"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache browser download (speeds up startup)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}
+
+      - name: Install dependencies
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+
+      - name: Run watcher
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TEST_NOTIFY: ${{ inputs.test }}
+        run: python check_apartments.py
+
+      - name: Save state back to repo
+        if: always()
+        run: |
+          git config user.name "watcher-bot"
+          git config user.email "actions@github.com"
+          git add -A
+          git diff --quiet --cached || git commit -m "Update watcher state [skip ci]"
+          git pull --rebase || true
+          git push || true
