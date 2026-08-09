@@ -43,16 +43,15 @@ REALERT_SECONDS = 180        # repeat urgent alert while a unit is live
 PAGE_CHANGE_COOLDOWN = 1800  # min seconds between "page changed" alerts
 
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "").strip()
+PUSHOVER_TOKEN = os.environ.get("PUSHOVER_TOKEN", "").strip()
+PUSHOVER_USER = os.environ.get("PUSHOVER_USER", "").strip()
 
 
 def now_ny() -> datetime:
     return datetime.now(NY)
 
 
-def notify(title: str, message: str, priority: str = "high", tags: str = "house") -> None:
-    if not NTFY_TOPIC:
-        print("WARNING: NTFY_TOPIC is not set -- no notification sent.")
-        return
+def _send_ntfy(title: str, message: str, priority: str, tags: str) -> None:
     req = urllib.request.Request(
         url=f"https://ntfy.sh/{NTFY_TOPIC}",
         data=message.encode("utf-8"),
@@ -60,12 +59,59 @@ def notify(title: str, message: str, priority: str = "high", tags: str = "house"
             "Title": title,
             "Priority": priority,
             "Tags": tags,
-            "Click": URL,  # tapping the notification opens the listings page
+            "Click": URL,
         },
         method="POST",
     )
     urllib.request.urlopen(req, timeout=15)
-    print(f"[{now_ny():%H:%M:%S}] Notification sent: {title}")
+
+
+def _send_pushover(title: str, message: str, priority: str) -> None:
+    import urllib.parse
+
+    # Map our levels to Pushover's. "urgent" = emergency: re-alerts every
+    # 60 seconds for 30 minutes until acknowledged on the phone.
+    level = {"urgent": 2, "high": 1}.get(priority, 0)
+    fields = {
+        "token": PUSHOVER_TOKEN,
+        "user": PUSHOVER_USER,
+        "title": title,
+        "message": message[:1024],
+        "priority": str(level),
+        "url": URL,
+        "url_title": "Open StuyTown listings",
+        "sound": "persistent" if level == 2 else "pushover",
+    }
+    if level == 2:
+        fields["retry"] = "60"
+        fields["expire"] = "1800"
+    req = urllib.request.Request(
+        url="https://api.pushover.net/1/messages.json",
+        data=urllib.parse.urlencode(fields).encode("utf-8"),
+        method="POST",
+    )
+    urllib.request.urlopen(req, timeout=15)
+
+
+def notify(title: str, message: str, priority: str = "high", tags: str = "house") -> None:
+    """Send the alert through every configured channel (Pushover + ntfy)."""
+    sent = []
+    if PUSHOVER_TOKEN and PUSHOVER_USER:
+        try:
+            _send_pushover(title, message, priority)
+            sent.append("pushover")
+        except Exception as e:
+            print(f"Pushover send failed: {e}")
+    if NTFY_TOPIC:
+        try:
+            _send_ntfy(title, message, priority, tags)
+            sent.append("ntfy")
+        except Exception as e:
+            print(f"ntfy send failed: {e}")
+    if sent:
+        print(f"[{now_ny():%H:%M:%S}] Notification sent via {', '.join(sent)}: {title}")
+    else:
+        print("WARNING: no notification channel configured or all sends failed.")
 
 
 def extract_signal(text: str):
