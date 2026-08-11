@@ -2,15 +2,20 @@ name: StuyTown Watcher
 
 on:
   schedule:
-    # GitHub runs these on UTC time. The first start each day launches the
-    # long morning watch session (checks every ~15 seconds until ~10:20 AM
-    # New York time). The later starts are BACKUPS: thanks to the
-    # concurrency group below they wait in line, and only do real work if
-    # the main session crashed early — otherwise they see the window is
-    # over (or a session is running) and exit quickly.
-    - cron: "30 10 * * *"
-    - cron: "0,30 11-13 * * *"
-    - cron: "0 14 * * *"
+    # GitHub runs crons on UTC and DROPS scheduled jobs on idle repos,
+    # especially the popular :00/:30 slots. So we fire MANY redundant
+    # start-attempts at odd minutes across the whole early-morning window,
+    # for BOTH US daylight time (EDT, UTC-4) and standard time (EST, UTC-5).
+    # The first attempt that survives launches the long watch session; the
+    # concurrency lock keeps just one alive, and the rest exit in seconds.
+    #
+    # EDT early window 6:00-8:00 AM  = 10:00-12:00 UTC
+    # EST early window 6:00-8:00 AM  = 11:00-13:00 UTC
+    - cron: "2,12,22,32,42,52 10 * * *"   # EDT 6:0x-6:5x
+    - cron: "2,12,22,32,42,52 11 * * *"   # EDT 7:0x / EST 6:0x
+    - cron: "2,12,22,32,42,52 12 * * *"   # EDT 8:0x / EST 7:0x
+    - cron: "7,27,47 13 * * *"            # EST 8:0x + EDT mid-morning backup
+    - cron: "17 14 * * *"                 # after-window daily check-in
   workflow_dispatch:
     inputs:
       test:
