@@ -181,10 +181,11 @@ def save_state(signature: str, text: str) -> None:
         f.write(signature)
     with open(TEXT_FILE, "w", encoding="utf-8") as f:
         f.write(text)
-    # Daily heartbeat commit keeps GitHub from auto-disabling the schedule
-    # after 60 days of no repo activity.
+    # Daily heartbeat: records that a FULL watch session ran, and keeps the
+    # repo active so GitHub's scheduler doesn't deprioritize the crons.
     with open(HEARTBEAT_FILE, "w", encoding="utf-8") as f:
-        f.write(f"last watch session ended {now_ny():%Y-%m-%d %H:%M} NY time\n")
+        f.write(f"FULL watch session ran and ended {now_ny():%Y-%m-%d %H:%M} "
+                f"NY time\n")
 
 
 def single_check() -> None:
@@ -221,6 +222,9 @@ def watch_loop() -> None:
 
     if now_ny().time() > WATCH_END:
         print("Outside the 6:45-10:20 AM NY window -- nothing to do today.")
+        with open(HEARTBEAT_FILE, "w", encoding="utf-8") as f:
+            f.write(f"checked in {now_ny():%Y-%m-%d %H:%M} NY (after window, "
+                    f"no session needed)\n")
         return
 
     baseline = load_baseline()
